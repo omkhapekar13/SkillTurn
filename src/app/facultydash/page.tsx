@@ -126,7 +126,8 @@ export default function FacultyDashboardPage() {
         const mapped = data.map((item: any) => ({
           ...item,
           id: item.requestId,
-          studentId: item.id
+          studentId: item.id,
+          approvalStatus: item.approvalStatus === 'Verified' ? 'Approved' : item.approvalStatus
         }));
         setApplications(mapped);
       }
@@ -146,8 +147,10 @@ export default function FacultyDashboardPage() {
   };
 
   useEffect(() => {
-    fetchDashboard();
-  }, [router]);
+    if (!loading) {
+      fetchDashboard();
+    }
+  }, [router, user, loading]);
 
   const totalApplications = applications.length;
   const pendingApprovals = applications.filter(s => s.approvalStatus === 'Pending').length;
@@ -753,10 +756,10 @@ export default function FacultyDashboardPage() {
                           fontSize: '0.9rem'
                         }}
                       >
-                        <option value="Project">Research Project</option>
-                        <option value="Project">Capstone Project</option>
-                        <option value="Project">Honors Thesis</option>
-                        <option value="Project">Lab Assistantship</option>
+                        <option value="Research Project">Research Project</option>
+                        <option value="Capstone Project">Capstone Project</option>
+                        <option value="Honors Thesis">Honors Thesis</option>
+                        <option value="Lab Assistantship">Lab Assistantship</option>
                       </select>
                     </div>
 

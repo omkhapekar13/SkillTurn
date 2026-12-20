@@ -13,18 +13,19 @@ interface Job extends JobData {
     id: string;
     postedDate: string;
     expirationDate: string;
-    status: 'Active' | 'Expired';
+    status: 'Active' | 'Closed' | 'Expired';
     applicants: number;
     views: number;
     title: string;
     type: string;
+    deadline?: string;
     skills: string[];
 }
 
 export default function PostedJobsPage() {
     const [jobs, setJobs] = useState<Job[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState<'All' | 'Active' | 'Expired'>('All');
+    const [activeTab, setActiveTab] = useState<'All' | 'Active' | 'Closed' | 'Expired'>('All');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingJob, setEditingJob] = useState<Job | null>(null);
 
@@ -38,23 +39,28 @@ export default function PostedJobsPage() {
             const response = await fetch(getApiUrl('/opportunities'));
             if (response.ok) {
                 const data = await response.json();
-                const dbJobs: Job[] = data.map((j: any) => ({
-                    id: j.id,
-                    title: j.title,
-                    position: j.title,
-                    company: j.organization,
-                    location: j.location || 'Remote',
-                    type: j.type === 'Job' ? 'Full-time' : j.type,
-                    tenure: j.type === 'Job' ? 'Full-time' : j.type,
-                    salary: j.salary || 'Unpaid',
-                    description: j.description,
-                    postedDate: new Date(j.posted_date).toLocaleDateString(),
-                    expirationDate: j.deadline ? `Until ${j.deadline}` : 'No deadline',
-                    status: 'Active',
-                    applicants: 0,
-                    views: 0,
-                    skills: j.skills || []
-                }));
+                const dbJobs: Job[] = data.map((j: any) => {
+                    const isClosed = (j.status || '').toLowerCase() === 'closed' || j.is_active === false;
+                    const isExpired = !isClosed && j.deadline && !isNaN(Date.parse(j.deadline)) && new Date(j.deadline) < new Date();
+                    return {
+                        id: j.id,
+                        title: j.title,
+                        position: j.title,
+                        company: j.organization,
+                        location: j.location || 'Remote',
+                        type: j.type === 'Job' ? 'Full-time' : j.type,
+                        tenure: j.type === 'Job' ? 'Full-time' : j.type,
+                        salary: j.salary || j.stipend || 'Unpaid',
+                        description: j.description,
+                        postedDate: j.posted_date ? new Date(j.posted_date).toLocaleDateString() : 'N/A',
+                        expirationDate: j.deadline ? `Until ${j.deadline}` : 'No deadline',
+                        deadline: j.deadline || '',
+                        status: isClosed ? 'Closed' : (isExpired ? 'Expired' : 'Active'),
+                        applicants: 0,
+                        views: 0,
+                        skills: j.skills || []
+                    };
+                });
                 setJobs(dbJobs);
             }
         } catch (error) {
@@ -81,7 +87,10 @@ export default function PostedJobsPage() {
             if (editingJob && editingJob.id) {
                 // PUT /opportunities/{id} - Recruiter job lifecycle update
                 const payload = {
-                    deadline: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                    title: data.position,
+                    location: data.location,
+                    skills: data.skills || [],
+                    deadline: editingJob.deadline || undefined,
                     stipend: data.salary,
                     salary: data.salary,
                     description: data.description
@@ -192,7 +201,7 @@ export default function PostedJobsPage() {
 
             {/* Tabs */}
             <div className={styles.tabsContainer}>
-                {(['All', 'Active', 'Expired'] as const).map(tab => (
+                {(['All', 'Active', 'Closed', 'Expired'] as const).map(tab => (
                     <motion.div
                         key={tab}
                         className={`${styles.tabButton} ${activeTab === tab ? styles.activeTab : ''}`}

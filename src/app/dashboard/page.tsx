@@ -9,6 +9,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { StudentSkillModal } from "@/components/StudentSkillModal";
 import { ResumeModal } from "@/components/ResumeModal";
+import { getApiUrl } from "@/lib/api";
 
 interface Skill {
     id: string;
@@ -93,41 +94,50 @@ export default function DashboardPage() {
             if (token) {
                 setLoading(true);
                 try {
-                    const res = await fetch('http://127.0.0.1:8000/student/full-profile', {
+                    const res = await fetch(getApiUrl('/student/full-profile'), {
                         headers: { 'Authorization': `Bearer ${token}` }
                     });
                     if (res.ok) {
                         const data = await res.json();
                         // Map Skills
-                        const mappedSkills = data.skills.map((s: any) => ({
-                            id: s.id,
-                            name: s.name,
-                            verified: s.verification_status === 'Verified' || s.verification_status === 'Approved',
-                            verification_status: s.verification_status === 'Approved' ? 'Verified' : s.verification_status
-                        }));
+                        const mappedSkills = (data.skills || []).map((s: any) => {
+                            const rawStatus = s.verification_status ?? 'Pending';
+                            const normalizedStatus = rawStatus === 'Approved' ? 'Verified' : rawStatus;
+                            return {
+                                id: s.id,
+                                name: s.name,
+                                verified: normalizedStatus === 'Verified',
+                                verification_status: normalizedStatus
+                            };
+                        });
                         setSkills(mappedSkills);
 
-                        // Map Projects
-                        const mappedProjects = data.projects.map((p: any) => ({
-                            id: p.id,
-                            title: p.title,
-                            description: p.description,
-                            verified: p.is_verified || p.verification_status === 'Verified' || p.verification_status === 'Approved',
-                            verification_status: (p.verification_status === 'Approved' ? 'Verified' : p.verification_status) || (p.is_verified ? 'Verified' : 'Pending'),
-                            technologies: p.technologies || [],
-                            project_link: p.project_link || '',
-                            ai_verified: p.ai_verified || false,
-                            ai_score: p.ai_score,
-                            ai_breakdown: p.ai_breakdown,
-                            ai_feature_results: p.ai_feature_results || [],
-                            verified_by_name: p.verified_by_name,
-                            faculty_feedback: p.faculty_feedback || p.remarks || p.feedback || null
-                        }));
+                        // Map Projects with backward-compatible status derivation
+                        const mappedProjects = (data.projects || []).map((p: any) => {
+                            const derivedStatus =
+                                (p.verification_status === 'Approved' ? 'Verified' : p.verification_status) ||
+                                (p.is_verified ? 'Verified' : (p.verified_by_name ? 'Rejected' : 'Pending'));
+                            return {
+                                id: p.id,
+                                title: p.title,
+                                description: p.description,
+                                verified: derivedStatus === 'Verified',
+                                verification_status: derivedStatus,
+                                technologies: p.technologies || [],
+                                project_link: p.project_link || '',
+                                ai_verified: p.ai_verified || false,
+                                ai_score: p.ai_score,
+                                ai_breakdown: p.ai_breakdown,
+                                ai_feature_results: p.ai_feature_results || [],
+                                verified_by_name: p.verified_by_name,
+                                faculty_feedback: p.faculty_feedback || p.remarks || p.feedback || null
+                            };
+                        });
                         setProjects(mappedProjects);
                     }
 
                     // Fetch Full Profile
-                    const profileResp = await fetch('http://127.0.0.1:8000/student/profile', {
+                    const profileResp = await fetch(getApiUrl('/student/profile'), {
                         headers: { 'Authorization': `Bearer ${token}` }
                     });
                     if (profileResp.ok) {
@@ -136,7 +146,7 @@ export default function DashboardPage() {
                     }
 
                     // Fetch real applications from backend
-                    const appsResp = await fetch('http://127.0.0.1:8000/student/applications', {
+                    const appsResp = await fetch(getApiUrl('/student/applications'), {
                         headers: { 'Authorization': `Bearer ${token}` }
                     });
                     if (appsResp.ok) {
@@ -166,35 +176,98 @@ export default function DashboardPage() {
         if (!token) return;
 
         const currentNames = skills.map(s => s.name);
-        const toAdd = newSkillNames.filter(n => !currentNames.includes(n));
+        const currentLower = new Set(currentNames.map(n => n.toLowerCase()));
+        const nextLower = new Set(newSkillNames.map(n => n.toLowerCase()));
 
-        for (const name of toAdd) {
+        const toAdd = newSkillNames.filter(n => !currentLower.has(n.toLowerCase()));
+        const toRemove = currentNames.filter(n => !nextLower.has(n.toLowerCase()));
+
+        const prevStatusById = new Map(skills.map(s => [s.id, s.verification_status]));
+        const prevStatusByName = new Map(skills.map(s => [s.name.toLowerCase(), s.verification_status]));
+
+        const normalizeSkillList = (rawSkills: any[]) =>
+            rawSkills.map((s: any) => {
+                const rawStatus =
+                    s.verification_status ??
+                    prevStatusById.get(s.id) ??
+                    prevStatusByName.get((s.name || '').toLowerCase()) ??
+                    'Pending';
+                const normalizedStatus = rawStatus === 'Approved' ? 'Verified' : rawStatus;
+                return {
+                    id: s.id,
+                    name: s.name,
+                    verified: normalizedStatus === 'Verified',
+                    verification_status: normalizedStatus
+                };
+            });
+
+        if (toAdd.length > 0) {
             try {
-                const res = await fetch('http://127.0.0.1:8000/student/skills', {
+                const res = await fetch(getApiUrl('/student/skills'), {
                     method: 'POST',
                     headers: {
                         'Authorization': `Bearer ${token}`,
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({ name })
+                    body: JSON.stringify({ skills: toAdd })
                 });
-
                 if (res.ok) {
-                    // Update local state optimistically or refetch
                     const saved = await res.json();
-                    // The response is the full StudentSkills object or just the new skill?
-                    // My endpoint returns StudentSkills object (list of all skills).
-                    const newSkillList = saved.skills.map((s: any) => ({
-                        id: s.id,
-                        name: s.name,
-                        verified: s.verification_status === 'Verified',
-                        verification_status: s.verification_status
-                    }));
-                    setSkills(newSkillList);
+                    setSkills(normalizeSkillList(saved.skills || []));
                 }
             } catch (e) {
-                console.error("Failed to add skill", name, e);
+                console.error("Failed to add skills", toAdd, e);
             }
+        }
+
+        for (const name of toRemove) {
+            try {
+                const res = await fetch(getApiUrl(`/student/skills/${encodeURIComponent(name)}`), {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (res.ok) {
+                    const saved = await res.json();
+                    setSkills(normalizeSkillList(saved.skills || []));
+                }
+            } catch (e) {
+                console.error("Failed to remove skill", name, e);
+            }
+        }
+    };
+
+    const handleDeleteProject = async (projectId: string) => {
+        if (!confirm("Are you sure you want to delete this project?")) return;
+        const token = localStorage.getItem('token');
+        if (!token) return;
+        try {
+            const res = await fetch(getApiUrl(`/student/projects/${projectId}`), {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (res.ok) {
+                setProjects(prev => prev.filter(p => p.id !== projectId));
+            }
+        } catch (e) {
+            console.error("Failed to delete project", e);
+        }
+    };
+
+    const handleWithdrawApplication = async (appId: string) => {
+        if (!confirm("Are you sure you want to withdraw this application?")) return;
+        const token = localStorage.getItem('token');
+        if (!token) return;
+        try {
+            const res = await fetch(getApiUrl(`/student/applications/${appId}`), {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (res.ok) {
+                setAppliedOpportunities(prev => prev.filter(a => a.id !== appId));
+                setSelectedId(null);
+            }
+        } catch (e) {
+            console.error("Failed to withdraw application", e);
         }
     };
 
@@ -499,15 +572,29 @@ export default function DashboardPage() {
                                         </div>
                                     )}
 
-                                    {/* Project Link */}
-                                    {project.project_link && (
-                                        <a href={project.project_link} target="_blank" rel="noopener noreferrer" style={{
-                                            display: 'inline-block', marginTop: '0.75rem', fontSize: '0.85rem',
-                                            color: 'var(--md-sys-color-primary)', textDecoration: 'none'
-                                        }}>
-                                            🔗 View on GitHub
-                                        </a>
-                                    )}
+                                    {/* Project Link & Actions */}
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem' }}>
+                                        {project.project_link ? (
+                                            <a href={project.project_link} target="_blank" rel="noopener noreferrer" style={{
+                                                fontSize: '0.85rem',
+                                                color: 'var(--md-sys-color-primary)', textDecoration: 'none'
+                                            }}>
+                                                🔗 View on GitHub
+                                            </a>
+                                        ) : <span />}
+                                        {localStorage.getItem('token') && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeleteProject(project.id)}
+                                                style={{
+                                                    background: 'none', border: 'none', cursor: 'pointer',
+                                                    color: 'var(--md-sys-color-error)', fontSize: '0.8rem', fontWeight: 600
+                                                }}
+                                            >
+                                                Delete
+                                            </button>
+                                        )}
+                                    </div>
                                 </Card>
                             ))}
                         </div>
@@ -684,13 +771,26 @@ export default function DashboardPage() {
 
                                     {/* Status Section for Applied Opps */}
                                     {selectedId.startsWith('dashboard') && (
-                                        <div style={{ marginBottom: '2rem', padding: '1rem', background: 'var(--md-sys-color-surface-variant)', borderRadius: '12px' }}>
-                                            <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem', fontWeight: 600 }}>Application Status</h3>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                                                <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: opp.status === 'Shortlisted' ? '#4CAF50' : 'var(--md-sys-color-primary)' }}></div>
-                                                <span style={{ fontWeight: 600, color: opp.status === 'Shortlisted' ? '#4CAF50' : 'inherit' }}>{opp.status}</span>
-                                                <span style={{ color: 'var(--md-sys-color-secondary)', fontSize: '0.9rem' }}>- Submitted on {new Date(opp.submittedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                                        <div style={{ marginBottom: '2rem', padding: '1rem', background: 'var(--md-sys-color-surface-variant)', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                                            <div>
+                                                <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem', fontWeight: 600 }}>Application Status</h3>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                                                    <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: opp.status === 'Shortlisted' ? '#4CAF50' : 'var(--md-sys-color-primary)' }}></div>
+                                                    <span style={{ fontWeight: 600, color: opp.status === 'Shortlisted' ? '#4CAF50' : 'inherit' }}>{opp.status}</span>
+                                                    {(opp.applied_at || opp.submittedDate) && !isNaN(Date.parse(opp.applied_at || opp.submittedDate)) && (
+                                                        <span style={{ color: 'var(--md-sys-color-secondary)', fontSize: '0.9rem' }}>
+                                                            - Submitted on {new Date(opp.applied_at || opp.submittedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
+                                            <Button
+                                                variant="outlined"
+                                                onClick={() => handleWithdrawApplication(opp.id)}
+                                                style={{ borderColor: 'var(--md-sys-color-error)', color: 'var(--md-sys-color-error)', fontSize: '0.85rem', padding: '6px 14px' }}
+                                            >
+                                                Withdraw
+                                            </Button>
                                         </div>
                                     )}
 
@@ -703,7 +803,7 @@ export default function DashboardPage() {
                                             borderRadius: '12px'
                                         }}>
                                             <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem', fontWeight: 600 }}>Outcome</h3>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                                                 <span style={{
                                                     fontWeight: 600,
                                                     color: (opp.status === 'Completed' || opp.status === 'Selected' || opp.status === 'Offer' || opp.status === 'Shortlisted')
@@ -714,7 +814,11 @@ export default function DashboardPage() {
                                                 }}>
                                                     {opp.status}
                                                 </span>
-                                                <span style={{ color: 'var(--md-sys-color-secondary)', fontSize: '0.9rem' }}>- Closed on {new Date(opp.deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                                                {opp.deadline && !isNaN(Date.parse(opp.deadline)) && (
+                                                    <span style={{ color: 'var(--md-sys-color-secondary)', fontSize: '0.9rem' }}>
+                                                        - Closed on {new Date(opp.deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                     )}
@@ -766,7 +870,9 @@ export default function DashboardPage() {
                         college: profile.college || 'University',
                         degree: profile.degree || 'B.Tech',
                         branch: profile.branch || 'CSE',
-                        skills: skills.map(s => s.name),
+                        skills: skills
+                            .filter(s => s.verification_status !== 'Rejected')
+                            .map(s => s.name),
                         projects: projects.filter(p => p.verified).map(p => ({ title: p.title, description: p.description }))
                     }}
                 />

@@ -32,7 +32,7 @@ export default function FacultyForm() {
     const emailLower = form.email.toLowerCase().trim();
     const validDomains = [".edu", ".ac.in", ".edu.in", ".ac.uk", ".edu.au"];
     const domainPart = emailLower.split("@")[1] || "";
-    const isValidAcademicDomain = validDomains.some(d => domainPart.endsWith(d.startsWith(".") ? d.slice(1) : d));
+    const isValidAcademicDomain = validDomains.some(d => domainPart.endsWith(d));
 
     if (!isValidAcademicDomain) {
       setError("Please provide a valid official academic email address (e.g. ending in .edu, .ac.in, or similar educational domain).");

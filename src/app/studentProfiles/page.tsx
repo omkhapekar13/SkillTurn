@@ -6,6 +6,7 @@ import ScrollReveal from "@/components/ui/ScrollReveal";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { getApiUrl } from "@/lib/api";
 
 // --- Mock Data ---
 
@@ -54,7 +55,7 @@ const BRANCHES = [
     "Civil Engineering"
 ];
 
-const YEARS = ["FE", "SE", "TE", "BE"];
+const YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year"];
 
 const SKILLS_BY_BRANCH: Record<string, string[]> = {
     "Computer Engineering": ["React", "Node.js", "Python", "Java", "C++", "Machine Learning", "Cloud Computing", "AWS", "Docker"],
@@ -81,7 +82,7 @@ function StudentProfilesContent() {
             if (!token) return;
 
             try {
-                const res = await fetch('http://127.0.0.1:8000/students', {
+                const res = await fetch(getApiUrl('/students'), {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
                 if (res.ok) {

@@ -12,6 +12,7 @@ import {
     LineChart, Line,
 } from "recharts";
 import { useState, useEffect } from "react";
+import { getApiUrl } from "@/lib/api";
 
 // ═══════════════════════════════════════════════
 //  MOCK DATA
@@ -182,7 +183,7 @@ export default function RecruiterAnalyticsPage() {
             const token = localStorage.getItem('token');
             if (token) {
                 try {
-                    const res = await fetch('http://127.0.0.1:8000/recruiter/analytics', {
+                    const res = await fetch(getApiUrl('/recruiter/analytics'), {
                         headers: { 'Authorization': `Bearer ${token}` }
                     });
                     if (res.ok) {

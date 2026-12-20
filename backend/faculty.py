@@ -33,7 +33,7 @@ async def create_profile(profile: FacultyProfile, current_user: User = Depends(g
         email_clean = profile.official_email.lower().strip()
         academic_domains = (".edu", ".ac.in", ".edu.in", ".ac.uk", ".edu.au")
         domain_part = email_clean.split("@")[-1] if "@" in email_clean else ""
-        if not any(domain_part.endswith(ad.lstrip(".")) for ad in academic_domains):
+        if not any(domain_part.endswith(ad) for ad in academic_domains):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Official faculty email must belong to an academic domain (.edu, .ac.in, etc.)"
@@ -135,6 +135,8 @@ async def get_dashboard(current_user: User = Depends(get_current_active_user)):
         # Map Skills
         if skills_data:
             for skill in skills_data.skills:
+                raw_status = skill.verification_status or "Pending"
+                display_status = "Approved" if raw_status in ["Verified", "Approved"] else raw_status
                 app_item = base_info.copy()
                 app_item.update({
                     "requestId": skill.id,
@@ -142,7 +144,7 @@ async def get_dashboard(current_user: User = Depends(get_current_active_user)):
                     "shortDescription": skill.name,
                     "detailedDescription": f"Skill verification for {skill.name}",
                     "documents": [],
-                    "approvalStatus": skill.verification_status,
+                    "approvalStatus": display_status,
                     "skillName": skill.name,
                     "proficiencyLevel": "N/A",
                     "certificationUrl": ""
@@ -151,22 +153,29 @@ async def get_dashboard(current_user: User = Depends(get_current_active_user)):
 
         # Map Projects (new standalone model)
         for project in projects_list:
-             app_item = base_info.copy()
-             app_item.update({
+            if project.is_verified or (project.verification_status or "") in ["Verified", "Approved"]:
+                display_status = "Approved"
+            elif (project.verification_status or "") == "Rejected" or (project.verified_by and not project.is_verified):
+                display_status = "Rejected"
+            else:
+                display_status = "Pending"
+            app_item = base_info.copy()
+            app_item.update({
                 "requestId": project.id,
                 "category": "Project",
                 "shortDescription": project.title,
                 "detailedDescription": project.description or "",
                 "documents": [project.project_link] if project.project_link else [],
-                "approvalStatus": "Verified" if project.is_verified else "Pending",
+                "approvalStatus": display_status,
                 "projectTitle": project.title,
                 "projectDomain": ", ".join(project.technologies) if project.technologies else "N/A",
                 "teamSize": 1,
                 "internshipDomain": "N/A",
                 "companyName": "N/A",
-                "duration": "N/A"
-             })
-             applications.append(app_item)
+                "duration": "N/A",
+                "faculty_feedback": project.faculty_feedback or project.remarks or project.feedback
+            })
+            applications.append(app_item)
 
     return applications
 
@@ -174,24 +183,38 @@ async def get_dashboard(current_user: User = Depends(get_current_active_user)):
 async def verify_skill(student_id: str, skill_id: str, status: str, current_user: User = Depends(get_current_active_user)):
     if current_user.role != "faculty":
         raise HTTPException(status_code=403, detail="Access forbidden")
-        
+
+    if status not in ["Pending", "Verified", "Approved", "Rejected"]:
+        raise HTTPException(status_code=400, detail="Invalid verification status")
+
+    # Institution check
+    faculty_profile = get_faculty_profile(str(current_user.id))
+    student_profile = get_student_profile(student_id)
+    if faculty_profile and student_profile:
+        faculty_inst = (faculty_profile.institute or "").lower().strip()
+        student_inst = (student_profile.college or "").lower().strip()
+        if faculty_inst and student_inst and faculty_inst != student_inst:
+            raise HTTPException(status_code=403, detail="You can only verify students from your institution")
+
     skills_data = get_student_skills(student_id)
     if not skills_data:
         raise HTTPException(status_code=404, detail="Student skills not found")
-    
+
+    normalized_status = "Verified" if status in ["Approved", "Verified"] else status
+
     found = False
     for skill in skills_data.skills:
         if skill.id == skill_id:
-            skill.verification_status = status
+            skill.verification_status = normalized_status
             skill.verified = str(current_user.id)
             found = True
             break
-            
+
     if not found:
         raise HTTPException(status_code=404, detail="Skill not found")
-        
+
     update_student_skills(student_id, skills_data)
-    return {"message": "Skill verification updated"}
+    return {"message": "Skill verification updated", "status": normalized_status}
 
 @router.post("/faculty/verify/project/{student_id}/{project_id}")
 async def verify_project(student_id: str, project_id: str, status: str, current_user: User = Depends(get_current_active_user)):
@@ -250,10 +273,10 @@ async def get_pending_projects(current_user: User = Depends(get_current_active_u
         if student_college != faculty_institute.lower().strip():
             continue
 
-        # Get unverified projects
+        # Get unverified (non-rejected) projects
         projects = get_projects_by_student(uid)
         for project in projects:
-            if not project.is_verified:
+            if not project.is_verified and (project.verification_status or "") != "Rejected" and not project.verified_by:
                 pending.append({
                     "project_id": project.id,
                     "student_id": uid,

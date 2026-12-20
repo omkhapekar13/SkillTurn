@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { FormInput } from "@/components/ui/FormInput";
+import { getApiUrl } from "@/lib/api";
 
 export default function RecruiterForm() {
   const [form, setForm] = useState({
@@ -73,8 +74,7 @@ export default function RecruiterForm() {
         linkedin_profile: form.linkedin || null
       };
 
-      console.log("RecruiterForm: Sending request to http://127.0.0.1:8000/recruiter/profile");
-      const response = await fetch("http://127.0.0.1:8000/recruiter/profile", {
+      const response = await fetch(getApiUrl("/recruiter/profile"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

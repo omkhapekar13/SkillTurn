@@ -4,44 +4,43 @@ import { useState } from "react";
 import { GlassContainer } from "@/components/ui/GlassContainer";
 import { FormInput } from "@/components/ui/FormInput";
 import { Button } from "@/components/ui/Button";
+import { getApiUrl } from "@/lib/api";
 import toast from "react-hot-toast";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 export default function ForgotPasswordPage() {
+    const router = useRouter();
     const [email, setEmail] = useState("");
     const [isLoading, setIsLoading] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        setIsLoading(true);
+        const normalizedEmail = email.trim().toLowerCase();
 
-        // Simple email validation
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
             toast.error("Please enter a valid email address");
-            setIsLoading(false);
             return;
         }
 
+        setIsLoading(true);
         try {
-            // Simulate API request
-            await new Promise((resolve, reject) => {
-                setTimeout(() => {
-                    // Simulate failure for specific email to demonstrate error handling if needed, 
-                    // or just success for now.
-                    // Let's make it fail for "fail@test.com"
-                    if (email === "fail@test.com") {
-                        reject(new Error("User not found"));
-                    } else {
-                        resolve(true);
-                    }
-                }, 1500);
+            const res = await fetch(getApiUrl("/forgot-password"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: normalizedEmail }),
             });
 
-            toast.success("Reset email sent successfully!");
-            setEmail(""); // Clear input on success
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.detail || "Failed to send OTP");
+            }
 
-        } catch (error: any) {
-            toast.error(`Request failed: ${error.message || "Unknown error"}`);
+            toast.success(data.message || "If that email is registered, a 6-digit OTP has been sent.");
+            router.push(`/reset-password?email=${encodeURIComponent(normalizedEmail)}&sent=1`);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast.error(message);
         } finally {
             setIsLoading(false);
         }
@@ -71,7 +70,7 @@ export default function ForgotPasswordPage() {
                         Forgot Password?
                     </h1>
                     <p style={{ color: "var(--md-sys-color-secondary)" }}>
-                        Enter your email to receive a reset link
+                        Enter your registered email to receive a 6-digit OTP
                     </p>
                 </div>
 
@@ -94,7 +93,7 @@ export default function ForgotPasswordPage() {
                         disabled={isLoading}
                         style={{ height: "48px", fontSize: "1rem", marginTop: "0.5rem" }}
                     >
-                        {isLoading ? "Sending..." : "Send Reset Link"}
+                        {isLoading ? "Sending OTP..." : "Send OTP"}
                     </Button>
 
                     <div style={{ textAlign: "center", marginTop: "1rem" }}>

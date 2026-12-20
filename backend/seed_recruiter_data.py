@@ -6,7 +6,7 @@ from database import (
     users_collection,
     recruiter_profiles_collection,
     companies_collection,
-    jobs_collection,
+    opportunities_collection,
     student_profiles_collection,
     student_skills_collection,
     applications_collection
@@ -148,34 +148,35 @@ async def seed_data():
     else:
         print(f"ℹ️ Recruiter already exists: {MOCK_RECRUITER['username']}")
 
-    # 3. Create Jobs
+    # 3. Create Jobs in opportunities_collection (read by dashboards & /opportunities)
     job_ids = []
     for job in MOCK_JOBS:
-        # Check if job already exists for this company
-        existing_job = jobs_collection.find_one({
-            "title": job["title"], 
+        existing_job = opportunities_collection.find_one({
+            "title": job["title"],
             "company_id": company_id
         })
-        
+
         if not existing_job:
             job_doc = {
                 "title": job["title"],
-                "type": job["type"],
-                "organization": MOCK_COMPANY["name"], # Denormalized for display
+                "type": "Job" if job["type"] == "Full-time" else job["type"],
+                "organization": MOCK_COMPANY["name"],
                 "company_id": company_id,
                 "location": job["location"],
                 "description": job["description"],
                 "skills": job["skills"],
                 "salary": job["salary"],
+                "status": "Active",
+                "is_active": True,
                 "posted_date": datetime.now(),
                 "deadline": job["deadline"]
             }
-            res = jobs_collection.insert_one(job_doc)
+            res = opportunities_collection.insert_one(job_doc)
             job_ids.append(str(res.inserted_id))
-            print(f"✅ Created Job: {job['title']}")
+            print(f"✅ Created Opportunity: {job['title']}")
         else:
             job_ids.append(str(existing_job["_id"]))
-            print(f"ℹ️ Job already exists: {job['title']}")
+            print(f"ℹ️ Opportunity already exists: {job['title']}")
 
     # 4. Create Students and Applications
     for i, student in enumerate(MOCK_STUDENTS):
@@ -208,7 +209,11 @@ async def seed_data():
             })
             
             # Skills
-            skill_items = [{"name": s, "level": "Intermediate"} for s in student["skills"]]
+            import uuid
+            skill_items = [
+                {"id": str(uuid.uuid4()), "name": s, "verified": None, "verification_status": "Pending"}
+                for s in student["skills"]
+            ]
             student_skills_collection.insert_one({
                 "user_id": sid,
                 "skills": skill_items

@@ -1,7 +1,7 @@
 export interface Opportunity {
     id: string;
     title: string;
-    type: 'Project' | 'Internship';
+    type: 'Project' | 'Internship' | 'Job';
     organization: string; // Faculty name or Company name
     description: string;
     skills: string[];

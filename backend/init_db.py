@@ -1,25 +1,9 @@
-from argparse import HelpFormatter
-import asyncio
-import bdb
 from datetime import datetime
-from gc import get_referents
-from pydoc import Helper
-import re
-from socket import J1939_FILTER_MAX
-from tarfile import GNUTYPE_LONGNAME
-
-from pydantic.types import T
-from pymongo.common import RETRY_WRITES
-try:
-    from CRUD import get_faculty_profile
-except ImportError:
-    from backend.CRUD import get_faculty_profile
 from database import (
-    users_collection, 
-    student_profiles_collection, 
+    users_collection,
+    student_profiles_collection,
     student_skills_collection,
-    faculty_profiles_collection, 
-    faculty_profiles_collection, 
+    faculty_profiles_collection,
     recruiter_profiles_collection,
     companies_collection
 )

@@ -223,13 +223,22 @@ async def get_full_profile(current_user: User = Depends(get_current_active_user)
         # Resolving verification status with dynamic AI threshold rule
         # Rule: AI Score >= 75 -> Approved
         # Rule: AI Score >= 50 and Faculty/Admin Verified -> Approved
-        is_approved = p.is_verified or (p.ai_score and p.ai_score >= 75)
+        is_approved = p.is_verified or (p.ai_score is not None and p.ai_score >= 75)
+        if is_approved:
+            verification_status = "Verified"
+        elif (p.verification_status or "") == "Rejected" or (p.verified_by and not p.is_verified):
+            verification_status = "Rejected"
+        else:
+            verification_status = "Pending"
 
         # Resolve verified_by name
-        verifier_name = "AI_SYSTEM" if (p.ai_score and p.ai_score >= 75 and not p.verified_by) else None
+        verifier_name = "AI_SYSTEM" if (p.ai_score is not None and p.ai_score >= 75 and not p.verified_by) else None
         if p.verified_by:
-            faculty_user = get_user_by_id(p.verified_by)
-            verifier_name = faculty_user.full_name if faculty_user else p.verified_by
+            if p.verified_by == "AI_SYSTEM":
+                verifier_name = "AI_SYSTEM"
+            else:
+                faculty_user = get_user_by_id(p.verified_by)
+                verifier_name = faculty_user.full_name if faculty_user else p.verified_by
 
         projects_list.append({
             "id": p.id,
@@ -239,10 +248,12 @@ async def get_full_profile(current_user: User = Depends(get_current_active_user)
             "technologies": p.technologies,
             "features": p.features,
             "is_verified": is_approved,
-            "verification_status": "Verified" if is_approved else "Pending",
+            "verification_status": verification_status,
             "verified_by_name": verifier_name,
             "verified_at": p.verified_at.isoformat() if p.verified_at else None,
             "created_at": p.created_at.isoformat() if p.created_at else None,
+            "faculty_feedback": p.faculty_feedback or p.feedback or p.remarks,
+            "remarks": p.remarks or p.faculty_feedback or p.feedback,
             # AI Verification
             "ai_verified": p.ai_verified,
             "ai_score": p.ai_score,
@@ -269,6 +280,18 @@ async def apply_opportunity(request: StudentApplyRequest, current_user: User = D
     target_id = request.job_id or request.opportunity_id
     if not target_id:
         raise HTTPException(status_code=400, detail="Missing job_id or opportunity_id")
+
+    # Verify the opportunity exists and is still open
+    opp = get_opportunity(target_id)
+    if not opp:
+        from CRUD import jobs_collection
+        from bson import ObjectId
+        job_doc = jobs_collection.find_one({"_id": ObjectId(target_id)}) if ObjectId.is_valid(target_id) else None
+        if not job_doc:
+            raise HTTPException(status_code=404, detail="Opportunity not found")
+    else:
+        if (opp.status or "Active").lower() == "closed" or opp.is_active is False:
+            raise HTTPException(status_code=400, detail="This opportunity is closed and no longer accepting applications")
 
     # Check if already applied
     existing = get_application_by_student_and_job(str(current_user.id), target_id)
@@ -328,6 +351,8 @@ async def get_my_applications(current_user: User = Depends(get_current_active_us
             "job_id": app.job_id,
             "status": app.status.capitalize(),
             "applied_at": app.applied_at.isoformat() if app.applied_at else None,
+            "submittedDate": app.applied_at.isoformat() if app.applied_at else None,
+            "deadline": opp.deadline if opp else None,
             "title": opp_title,
             "type": opp.type if opp else "Job",
             "organization": opp_org,

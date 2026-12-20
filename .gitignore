@@ -31,17 +31,37 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (never commit real secrets)
 .env
 .env.*
 .env*.local
+**/.env
+**/.env.*
+**/.env*.local
 !.env.example
+!**/.env.example
+
+# certificates, keys & credential files
+*.key
+*.p12
+*.pfx
+*.jks
+credentials.json
+service-account*.json
+secrets.*
+*.bak
 
 # python
 __pycache__/
 *.py[cod]
 *$py.class
 *.log
+.venv/
+venv/
+
+# editor / machine-specific config
+.vscode/
+.idea/
 
 # vercel
 .vercel
@@ -49,6 +69,9 @@ __pycache__/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local backup / reference folder (contains secrets)
+prev_skillturn/
 
 # Documentation, PDFs & Schemas
 *jmeter*.pdf
@@ -58,3 +81,4 @@ schema.md
 **/schema.md
 Backend/schema.md
 task-distribution.md
+

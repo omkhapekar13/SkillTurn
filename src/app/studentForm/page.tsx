@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { GlassContainer } from "@/components/ui/GlassContainer";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { getApiUrl } from "@/lib/api";
 
 export default function StudentFormPage() {
   const router = useRouter();
@@ -124,7 +125,7 @@ export default function StudentFormPage() {
         throw new Error("No authentication token found. Please login.");
       }
 
-      const response = await fetch("http://127.0.0.1:8000/student/profile", {
+      const response = await fetch(getApiUrl("/student/profile"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

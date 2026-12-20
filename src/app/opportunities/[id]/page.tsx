@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/Card";
 import { GlassContainer } from "@/components/ui/GlassContainer";
 import { OpportunityActions } from "@/components/OpportunityActions";
 import { opportunities } from "@/data/opportunities";
+import { getApiUrl } from "@/lib/api";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -13,17 +14,17 @@ export default async function OpportunityDetailsPage({ params }: { params: Promi
     // Attempt to fetch from backend
     let opportunity: any = null;
     try {
-        const response = await fetch(`http://127.0.0.1:8000/opportunities/${id}`, { cache: 'no-store' });
+        const response = await fetch(getApiUrl(`/opportunities/${id}`), { cache: 'no-store' });
         if (response.ok) {
             const data = await response.json();
             opportunity = {
                 id: data.id || data._id,
                 title: data.title,
-                type: data.type === 'Job' ? 'Internship' : data.type,
+                type: data.type,
                 organization: data.organization,
                 description: data.description,
                 skills: data.skills || [],
-                postedDate: new Date(data.posted_date).toISOString().split('T')[0],
+                postedDate: data.posted_date ? new Date(data.posted_date).toISOString().split('T')[0] : 'N/A',
                 deadline: data.deadline || 'No deadline'
             };
         }

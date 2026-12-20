@@ -3,13 +3,21 @@
 import { Button } from "@/components/ui/Button";
 import { GlassContainer } from "@/components/ui/GlassContainer";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useState, useEffect, Suspense } from "react";
 import { useAuth } from "@/context/AuthContext";
 
-export default function LoginPage() {
+const DEMO_ACCOUNTS = [
+    { label: "Student", username: "test_student", password: "student" },
+    { label: "Faculty", username: "test_faculty", password: "faculty" },
+    { label: "Recruiter", username: "test_recruiter", password: "recruiter" },
+] as const;
+
+function LoginFormContent() {
     const [isLoading, setIsLoading] = useState(false);
-    const [state, setState] = useState<string>("login");
+    const searchParams = useSearchParams();
+    const roleParam = searchParams.get("role");
+    const [state, setState] = useState<string>(roleParam ? "register" : "login");
     const router = useRouter();
 
     const { login, register } = useAuth();
@@ -20,12 +28,64 @@ export default function LoginPage() {
         username: "",
         email: "",
         password: "",
-        role: "student" as "student" | "faculty" | "admin" | "recruiter",
+        role: (roleParam === "faculty" || roleParam === "recruiter" ? roleParam : "student") as "student" | "faculty" | "admin" | "recruiter",
     });
+
+    useEffect(() => {
+        if (roleParam === "student" || roleParam === "faculty" || roleParam === "recruiter") {
+            setFormData((prev) => ({ ...prev, role: roleParam }));
+            setState("register");
+        }
+    }, [roleParam]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
         setFormData((prev) => ({ ...prev, [name]: value }));
+    };
+
+    const redirectUser = (user: { role: string; is_verified?: boolean }) => {
+        if (!user.is_verified && user.role !== "admin") {
+            switch (user.role) {
+                case "student":
+                    router.push("/studentForm");
+                    break;
+                case "faculty":
+                    router.push("/forms/faculty");
+                    break;
+                case "recruiter":
+                    router.push("/forms/recruiter");
+                    break;
+            }
+        } else {
+            switch (user.role) {
+                case "student":
+                    router.push("/dashboard");
+                    break;
+                case "faculty":
+                    router.push("/facultydash");
+                    break;
+                case "recruiter":
+                    router.push("/recruiter_dashboard");
+                    break;
+                case "admin":
+                    router.push("/opportunities");
+                    break;
+            }
+        }
+    };
+
+    const handleDemoLogin = async (username: string, password: string) => {
+        setError(null);
+        setFormData((prev) => ({ ...prev, username, password }));
+        setIsLoading(true);
+        try {
+            const user = await login(username, password);
+            redirectUser(user);
+        } catch (err: any) {
+            setError(err.message || "Demo login failed");
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -36,32 +96,7 @@ export default function LoginPage() {
         try {
             if (state === "login") {
                 const user = await login(formData.username, formData.password);
-
-                if (!user.is_verified) {
-                    switch (user.role) {
-                        case "student":
-                            router.push("/studentForm");
-                            break;
-                        case "faculty":
-                            router.push("/forms/faculty");
-                            break;
-                        case "recruiter":
-                            router.push("/forms/recruiter");
-                            break;
-                    }
-                } else {
-                    switch (user.role) {
-                        case "student":
-                            router.push("/dashboard");
-                            break;
-                        case "faculty":
-                            router.push("/facultydash");
-                            break;
-                        case "recruiter":
-                            router.push("/recruiter_dashboard");
-                            break;
-                    }
-                }
+                redirectUser(user);
             } else {
                 const user = await register({
                     username: formData.username,
@@ -70,33 +105,7 @@ export default function LoginPage() {
                     password: formData.password,
                     role: formData.role,
                 });
-
-                // Assuming new registration always starts as unverified
-                if (!user.is_verified) {
-                    switch (user.role) {
-                        case "student":
-                            router.push("/studentForm");
-                            break;
-                        case "faculty":
-                            router.push("/forms/faculty");
-                            break;
-                        case "recruiter":
-                            router.push("/forms/recruiter");
-                            break;
-                    }
-                } else {
-                    switch (user.role) {
-                        case "student":
-                            router.push("/dashboard");
-                            break;
-                        case "faculty":
-                            router.push("/facultydash");
-                            break;
-                        case "recruiter":
-                            router.push("/recruiter_dashboard");
-                            break;
-                    }
-                }
+                redirectUser(user);
             }
         } catch (err: any) {
             setError(err.message || "An error occurred");
@@ -403,9 +412,65 @@ export default function LoginPage() {
                     </button>
                 </div> */}
 
+                {state === "login" && (
+                    <div
+                        style={{
+                            marginTop: "1.5rem",
+                            borderTop: "1px solid var(--input-border)",
+                            paddingTop: "1rem",
+                        }}
+                    >
+                        <p
+                            style={{
+                                fontSize: "0.8rem",
+                                fontWeight: 600,
+                                textAlign: "center",
+                                color: "var(--md-sys-color-secondary)",
+                                marginBottom: "0.75rem",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.05em",
+                            }}
+                        >
+                            Demo Accounts (Testing)
+                        </p>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                            {DEMO_ACCOUNTS.map((acct) => (
+                                <button
+                                    key={acct.username}
+                                    type="button"
+                                    disabled={isLoading}
+                                    onClick={() => handleDemoLogin(acct.username, acct.password)}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: "0.5rem",
+                                        padding: "10px 12px",
+                                        borderRadius: "8px",
+                                        border: "1px solid var(--input-border)",
+                                        background: "var(--input-background)",
+                                        color: "var(--input-color)",
+                                        cursor: isLoading ? "not-allowed" : "pointer",
+                                        fontSize: "0.85rem",
+                                        textAlign: "left",
+                                    }}
+                                >
+                                    <span style={{ fontWeight: 600, color: "var(--md-sys-color-primary)" }}>
+                                        {acct.label}
+                                    </span>
+                                    <span style={{ fontSize: "0.78rem", color: "var(--md-sys-color-secondary)", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
+                                        <span><strong>Username:</strong> {acct.username}</span>
+                                        <span><strong>Password:</strong> {acct.password}</span>
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 <div
                     style={{
-                        marginTop: "2rem",
+                        marginTop: "1.5rem",
                         textAlign: "center",
                         fontSize: "0.875rem",
                     }}
@@ -454,5 +519,13 @@ export default function LoginPage() {
                 </div>
             </GlassContainer>
         </main>
+    );
+}
+
+export default function LoginPage() {
+    return (
+        <Suspense fallback={<div style={{ minHeight: "calc(100vh - 64px)", display: "flex", alignItems: "center", justifyContent: "center" }}>Loading...</div>}>
+            <LoginFormContent />
+        </Suspense>
     );
 }

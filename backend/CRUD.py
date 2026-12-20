@@ -1,28 +1,36 @@
-from pydantic import BaseModel, Field, EmailStr
+import re
 import uuid
 from typing import List, Optional, Literal, Union, Any
 from datetime import datetime
+from pydantic import BaseModel, Field, EmailStr
 from database import (
-    users_collection, 
-    student_profiles_collection, 
+    users_collection,
+    student_profiles_collection,
     student_skills_collection,
     student_projects_collection,
     saved_jobs_collection,
-    faculty_profiles_collection, 
-    student_projects_collection,
-    saved_jobs_collection,
-    faculty_profiles_collection, 
-    recruiter_profiles_collection, # Renamed
-    companies_collection, # New
+    faculty_profiles_collection,
+    recruiter_profiles_collection,
+    companies_collection,
     jobs_collection,
     applications_collection,
-    courses_collection, 
-    enrollments_collection, 
-    assignments_collection, 
+    courses_collection,
+    enrollments_collection,
+    assignments_collection,
     submissions_collection,
     opportunities_collection
-) 
+)
 from bson import ObjectId
+
+
+def format_year_ordinal(year: Optional[int]) -> str:
+    if not year:
+        return "Unknown Year"
+    if 10 <= year % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(year % 10, "th")
+    return f"{year}{suffix} Year"
 
 # --- Helper ---
 def fix_mongo_id(data):
@@ -151,8 +159,12 @@ class StudentProject(BaseModel):
     technologies: List[str] = []
     features: List[str] = []  # student-declared functionalities
     is_verified: bool = False
+    verification_status: Optional[str] = None
     verified_by: Optional[str] = None  # faculty user_id
     verified_at: Optional[datetime] = None
+    faculty_feedback: Optional[str] = None
+    feedback: Optional[str] = None
+    remarks: Optional[str] = None
     # AI Verification fields
     ai_verified: bool = False
     ai_score: Optional[float] = None  # 0-100 overall score
@@ -179,6 +191,7 @@ class AppliedJob(BaseModel):
     user_id: Optional[str] = None # student user_id
     job_id: str
     status: Literal["applied", "shortlisted", "screening", "interview", "offer", "rejected", "selected"] = "applied"
+    match_score: Optional[float] = None
     applied_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -194,6 +207,10 @@ class Opportunity(BaseModel):
     type: str = "Internship"
     organization: str # Company Name or Faculty Name
     company_id: Optional[str] = None # Optional for Faculty projects
+    recruiter_id: Optional[str] = None # Creator recruiter user_id
+    faculty_id: Optional[str] = None # Creator faculty user_id
+    faculty_name: Optional[str] = None
+    stipend: Optional[str] = None
     description: str
     skills: List[str] = []
     location: Optional[str] = "Remote"
@@ -298,8 +315,22 @@ def get_all_students():
 
 # 2. Student Panel
 def create_student_profile(profile: StudentProfile):
-    # Ensure uniqueness of user_id?
-    return create_item(student_profiles_collection, profile)
+    profile_dict = profile.dict(exclude={"id"}, by_alias=True)
+    profile_dict.pop("_id", None)
+    profile_dict["updated_at"] = datetime.utcnow()
+    if profile.user_id:
+        existing = student_profiles_collection.find_one({"user_id": profile.user_id})
+        if existing:
+            profile_dict.pop("created_at", None)
+            student_profiles_collection.update_one(
+                {"_id": existing["_id"]},
+                {"$set": profile_dict}
+            )
+            updated = student_profiles_collection.find_one({"_id": existing["_id"]})
+            return fix_mongo_id(updated)
+    new_item = student_profiles_collection.insert_one(profile_dict)
+    created_item = student_profiles_collection.find_one({"_id": new_item.inserted_id})
+    return fix_mongo_id(created_item)
 
 def get_student_profile(user_id: str):
     # Changed from student_id to user_id
@@ -490,7 +521,22 @@ def update_project_ai_results(project_id: str, ai_score: float, ai_feature_resul
 
 # 3. Faculty Panel
 def create_faculty_profile(profile: FacultyProfile):
-    return create_item(faculty_profiles_collection, profile)
+    profile_dict = profile.dict(exclude={"id"}, by_alias=True)
+    profile_dict.pop("_id", None)
+    profile_dict["updated_at"] = datetime.utcnow()
+    if profile.user_id:
+        existing = faculty_profiles_collection.find_one({"user_id": profile.user_id})
+        if existing:
+            profile_dict.pop("created_at", None)
+            faculty_profiles_collection.update_one(
+                {"_id": existing["_id"]},
+                {"$set": profile_dict}
+            )
+            updated = faculty_profiles_collection.find_one({"_id": existing["_id"]})
+            return fix_mongo_id(updated)
+    new_item = faculty_profiles_collection.insert_one(profile_dict)
+    created_item = faculty_profiles_collection.find_one({"_id": new_item.inserted_id})
+    return fix_mongo_id(created_item)
 
 def get_faculty_profile(user_id: str):
     profile = faculty_profiles_collection.find_one({"user_id": user_id})
@@ -508,20 +554,23 @@ def retrieve_courses():
 # 4. Recruiter Panel
 
 def create_company(company: Company):
-    # Check if company exists by name (simple check)
-    existing = companies_collection.find_one({"name": {"$regex": f"^{company.name}$", "$options": "i"}})
+    # Check if company exists by name (escaped case-insensitive match)
+    pattern = f"^{re.escape(company.name.strip())}$"
+    existing = companies_collection.find_one({"name": {"$regex": pattern, "$options": "i"}})
     if existing:
         return Company(**fix_mongo_id(existing))
     
     # Generate ID if missing
     if not company.company_id:
         company.company_id = str(uuid.uuid4())[:8]
-        
-    return create_item(companies_collection, company)
+
+    created = create_item(companies_collection, company)
+    return Company(**created)
 
 def get_company_by_name(name: str):
-    # Case-insensitive search
-    company = companies_collection.find_one({"name": {"$regex": f"^{name}$", "$options": "i"}})
+    # Escaped case-insensitive search
+    pattern = f"^{re.escape(name.strip())}$"
+    company = companies_collection.find_one({"name": {"$regex": pattern, "$options": "i"}})
     if company:
         return Company(**fix_mongo_id(company))
     return None
@@ -544,7 +593,22 @@ def get_company_by_id(company_id: str):
     return None
 
 def create_recruiter_profile(profile: RecruiterProfile):
-    return create_item(recruiter_profiles_collection, profile)
+    profile_dict = profile.dict(exclude={"id"}, by_alias=True)
+    profile_dict.pop("_id", None)
+    profile_dict["updated_at"] = datetime.utcnow()
+    if profile.user_id:
+        existing = recruiter_profiles_collection.find_one({"user_id": profile.user_id})
+        if existing:
+            profile_dict.pop("created_at", None)
+            recruiter_profiles_collection.update_one(
+                {"_id": existing["_id"]},
+                {"$set": profile_dict}
+            )
+            updated = recruiter_profiles_collection.find_one({"_id": existing["_id"]})
+            return fix_mongo_id(updated)
+    new_item = recruiter_profiles_collection.insert_one(profile_dict)
+    created_item = recruiter_profiles_collection.find_one({"_id": new_item.inserted_id})
+    return fix_mongo_id(created_item)
 
 def get_recruiter_profile(user_id: str):
     profile = recruiter_profiles_collection.find_one({"user_id": user_id})
@@ -580,11 +644,14 @@ def get_job_applications(job_id: str):
         items.append(AppliedJob(**fix_mongo_id(item)))
     return items
 
-def update_application_status(app_id: str, new_status: str):
-    applications_collection.update_one(
-        {"_id": ObjectId(app_id)},
-        {"$set": {"status": new_status, "updated_at": datetime.utcnow()}}
+def update_application_status(application_id: str, status: str) -> bool:
+    if not ObjectId.is_valid(application_id):
+        return False
+    result = applications_collection.update_one(
+        {"_id": ObjectId(application_id)},
+        {"$set": {"status": status, "updated_at": datetime.utcnow()}}
     )
+    return result.matched_count > 0
 
 # Enrollment
 def enroll_student(enrollment_data: Enrollment):
@@ -656,13 +723,6 @@ def get_applications_for_opportunities(opportunity_ids: List[str]):
         items.append(AppliedJob(**fix_mongo_id(item)))
     return items
 
-def update_application_status(application_id: str, status: str):
-    applications_collection.update_one(
-        {"_id": ObjectId(application_id)},
-        {"$set": {"status": status, "updated_at": datetime.utcnow()}}
-    )
-    return True
-
 def get_application_by_student_and_job(user_id: str, job_id: str):
     app = applications_collection.find_one({"user_id": user_id, "job_id": job_id})
     if app:
@@ -720,15 +780,15 @@ def get_all_full_student_profiles():
             "email": user.email,
             "college": profile.college if profile else "Unknown College",
             "branch": profile.branch if profile else "Unknown Branch",
-            "year": f"{profile.year_of_study}th Year" if profile and profile.year_of_study else "Unknown Year",
+            "year": format_year_ordinal(profile.year_of_study) if profile and profile.year_of_study else "Unknown Year",
             "cgpa": profile.gpa if profile else 0.0,
             "skills": skills_list,
             "projects": projects_list,
-            "phone": "+91 98765 43210", # Placeholder
-            "location": "India", # Placeholder
+            "phone": "Not provided",
+            "location": "Not provided",
             "bio": f"Student at {profile.college}" if profile and profile.college else "Student",
-            "avatarInitials": "".join([n[0] for n in user.full_name.split(" ")[:2]]).upper() if user.full_name else "ST",
-            "resumeLink": "#" # Placeholder
+            "avatarInitials": "".join([n[0] for n in user.full_name.split(" ")[:2] if n]).upper() if user.full_name else "ST",
+            "resumeLink": "#"
         }
         students.append(student_data)
         

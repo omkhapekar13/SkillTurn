@@ -9,6 +9,7 @@ import ScrollReveal from "@/components/ui/ScrollReveal";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { getApiUrl } from "@/lib/api";
 
 // --- Mock Data Interfaces ---
 
@@ -32,7 +33,7 @@ interface Candidate {
     name: string;
     email: string;
     appliedRole: string; // Linking to JobPosition.title or ID
-    status: 'New' | 'Screening' | 'Interview' | 'Offer' | 'Rejected' | 'Selected';
+    status: 'New' | 'Screening' | 'Shortlisted' | 'Interview' | 'Offer' | 'Rejected' | 'Selected';
     institution: string;
     program: string;
     branch: string;
@@ -57,7 +58,7 @@ export default function RecruiterDashboardPage() {
     const [jobs, setJobs] = useState<JobPosition[]>(INITIAL_JOBS);
     const [candidates, setCandidates] = useState<Candidate[]>(INITIAL_CANDIDATES);
     const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
-    const [filterStatus, setFilterStatus] = useState<'All' | 'New' | 'Screening' | 'Interview' | 'Selected'>('All');
+    const [filterStatus, setFilterStatus] = useState<'All' | 'New' | 'Screening' | 'Shortlisted' | 'Interview' | 'Offer' | 'Selected' | 'Rejected'>('All');
     const [selectedJobFilter, setSelectedJobFilter] = useState<string | null>(null); // null means 'All Interns'
     const [selectedJobDetail, setSelectedJobDetail] = useState<JobPosition | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -88,7 +89,7 @@ export default function RecruiterDashboardPage() {
         }
 
         try {
-            const response = await fetch('http://127.0.0.1:8000/recruiter/dashboard', {
+            const response = await fetch(getApiUrl('/recruiter/dashboard'), {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
 
@@ -198,7 +199,7 @@ export default function RecruiterDashboardPage() {
         if (!token) return;
 
         try {
-            const res = await fetch(`http://127.0.0.1:8000/recruiter/applications/${id}/status`, {
+            const res = await fetch(getApiUrl(`/recruiter/applications/${id}/status`), {
                 method: 'PATCH',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -230,7 +231,7 @@ export default function RecruiterDashboardPage() {
             };
             const mappedType = tenureMap[data.tenure.toLowerCase().trim()] || 'Internship';
 
-            const res = await fetch('http://127.0.0.1:8000/recruiter/opportunities', {
+            const res = await fetch(getApiUrl('/recruiter/opportunities'), {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -286,7 +287,7 @@ export default function RecruiterDashboardPage() {
         if (!token) return;
 
         try {
-            const res = await fetch(`http://127.0.0.1:8000/opportunities/${jobId}/close`, {
+            const res = await fetch(getApiUrl(`/opportunities/${jobId}/close`), {
                 method: 'PATCH',
                 headers: {
                     'Authorization': `Bearer ${token}`
@@ -323,7 +324,7 @@ export default function RecruiterDashboardPage() {
         if (!token) return;
 
         try {
-            const res = await fetch(`http://127.0.0.1:8000/opportunities/${editingJob.id}`, {
+            const res = await fetch(getApiUrl(`/opportunities/${editingJob.id}`), {
                 method: 'PUT',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -366,7 +367,7 @@ export default function RecruiterDashboardPage() {
         if (!token) return;
 
         try {
-            const res = await fetch(`http://127.0.0.1:8000/opportunities/${jobId}`, {
+            const res = await fetch(getApiUrl(`/opportunities/${jobId}`), {
                 method: 'DELETE',
                 headers: {
                     'Authorization': `Bearer ${token}`
@@ -414,7 +415,7 @@ export default function RecruiterDashboardPage() {
                     <div className={styles.titleSection}>
                         <h2 style={{ fontSize: '2rem', margin: 0, fontWeight: 'bold' }}>Recruiter Dashboard</h2>
                         <p style={{ fontSize: '1.0rem', color: 'var(--md-sys-color-secondary)', margin: 0 }}>
-                            Monday, October 24, 2026
+                            {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                         </p>
                     </div>
                     <div className={styles.actionButtonWrapper} style={{ display: 'flex', gap: '1rem' }}>
@@ -430,19 +431,17 @@ export default function RecruiterDashboardPage() {
                     <Card variant="elevated">
                         <h3 style={{ fontSize: '1rem', color: 'var(--md-sys-color-secondary)', marginBottom: '0.5rem' }}>Total Applications</h3>
                         <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'var(--md-sys-color-on-surface)' }}>{totalApplications}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'green', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <span>▲ 12%</span> <span style={{ color: 'var(--md-sys-color-secondary)' }}>vs last week</span>
-                        </div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--md-sys-color-secondary)' }}>Across all postings</div>
                     </Card>
                     <Card variant="elevated">
                         <h3 style={{ fontSize: '1rem', color: 'var(--md-sys-color-secondary)', marginBottom: '0.5rem' }}>Interviews Scheduled</h3>
                         <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'var(--md-sys-color-tertiary)' }}>{interviewsScheduled}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--md-sys-color-secondary)' }}>4 today</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--md-sys-color-secondary)' }}>In interview stage</div>
                     </Card>
                     <Card variant="elevated">
                         <h3 style={{ fontSize: '1rem', color: 'var(--md-sys-color-secondary)', marginBottom: '0.5rem' }}>Active Positions</h3>
                         <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'var(--md-sys-color-primary)' }}>{activePositions}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--md-sys-color-secondary)' }}>Expiring in 5 days: 1</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--md-sys-color-secondary)' }}>{jobs.length} total posted</div>
                     </Card>
                     <Card variant="elevated">
                         <h3 style={{ fontSize: '1rem', color: 'var(--md-sys-color-secondary)', marginBottom: '0.5rem' }}>Selected Students</h3>
@@ -570,7 +569,7 @@ export default function RecruiterDashboardPage() {
                     <section>
                         {/* Status Filter Pills */}
                         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.25rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
-                            {(['All', 'New', 'Screening', 'Interview', 'Selected'] as const).map(status => (
+                            {(['All', 'New', 'Screening', 'Shortlisted', 'Interview', 'Offer', 'Selected', 'Rejected'] as const).map(status => (
                                 <div
                                     key={status}
                                     onClick={() => setFilterStatus(status)}

@@ -6,6 +6,7 @@ import ScrollReveal from "@/components/ui/ScrollReveal";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { getApiUrl } from "@/lib/api";
 
 const PREDEFINED_TECHNOLOGIES = [
     "JavaScript", "TypeScript", "React", "Next.js", "Node.js",
@@ -32,6 +33,7 @@ export default function AddProjectPage() {
     });
     const [loading, setLoading] = useState(false);
     const [analyzing, setAnalyzing] = useState(false);
+    const [error, setError] = useState<string | null>(null);
     const [techSearch, setTechSearch] = useState("");
 
     const toggleTech = (tech: string) => {
@@ -54,6 +56,7 @@ export default function AddProjectPage() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
+        setError(null);
 
         try {
             const token = localStorage.getItem('token');
@@ -62,7 +65,7 @@ export default function AddProjectPage() {
                 return;
             }
 
-            const res = await fetch('http://127.0.0.1:8000/student/projects', {
+            const res = await fetch(getApiUrl('/student/projects'), {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -87,10 +90,12 @@ export default function AddProjectPage() {
                 }
                 router.push('/dashboard');
             } else {
-                console.error("Failed to add project");
+                const errData = await res.json().catch(() => ({}));
+                setError(errData.detail || `Failed to add project (${res.status})`);
             }
-        } catch (error) {
-            console.error("Error adding project:", error);
+        } catch (err: any) {
+            console.error("Error adding project:", err);
+            setError(err?.message || "Network error — could not add project.");
         } finally {
             setLoading(false);
             setAnalyzing(false);
@@ -107,6 +112,11 @@ export default function AddProjectPage() {
                     </p>
 
                     <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                        {error && (
+                            <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#ef4444', fontSize: '0.9rem' }}>
+                                {error}
+                            </div>
+                        )}
                         <div>
                             <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>Project Title</label>
                             <input

@@ -29,23 +29,28 @@ if GEMINI_API_KEY:
 
 def extract_repo(repo_url: str) -> Tuple[str, str]:
     """Parse owner/repo from a GitHub URL."""
-    # Remove trailing slash, .git suffix, and any extra path segments
-    url = repo_url.rstrip("/")
-    if url.endswith(".git"):
-        url = url[:-4]
-    parts = url.split("/")
-    # Find github.com in the URL and take the next two parts
-    for i, part in enumerate(parts):
-        if "github.com" in part:
-            if i + 2 < len(parts):
-                return parts[i + 1], parts[i + 2]
-    # Fallback: take last two parts
-    return parts[-2], parts[-1]
+    from urllib.parse import urlparse
+    parsed = urlparse(repo_url.strip())
+    path = parsed.path.strip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    parts = [p for p in path.split("/") if p]
+    if len(parts) < 2:
+        raise ValueError("Invalid GitHub repository URL")
+    return parts[0], parts[1]
 
 
 def is_github_url(url: str) -> bool:
-    """Check if a URL is a GitHub repository."""
-    return bool(url) and "github.com" in url
+    """Check if a URL points to a GitHub repository host."""
+    if not url:
+        return False
+    from urllib.parse import urlparse
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    if host not in ("github.com", "www.github.com"):
+        return False
+    parts = [p for p in parsed.path.strip("/").split("/") if p]
+    return len(parts) >= 2
 
 
 def get_repo_files(owner: str, repo: str) -> List[dict]:
@@ -239,15 +244,14 @@ def documentation_score(files: Dict[str, str], tree: List[dict]) -> int:
 
 
 def responsiveness_score(files: Dict[str, str]) -> int:
-    """Score frontend responsiveness patterns."""
+    """Score frontend responsiveness patterns (counted once per pattern across the repo)."""
     score = 30  # base score
-    for content in files.values():
-        text = content.lower()
-        if "tailwind" in text: score += 20
-        if "@media" in text: score += 20
-        if "flex" in text or "grid" in text: score += 15
-        if "bootstrap" in text: score += 15
-        if "responsive" in text or "mobile" in text: score += 10
+    combined = "\n".join(content.lower() for content in files.values())
+    if "tailwind" in combined: score += 20
+    if "@media" in combined: score += 20
+    if "flex" in combined or "grid" in combined: score += 15
+    if "bootstrap" in combined: score += 15
+    if "responsive" in combined or "mobile" in combined: score += 10
     return min(score, 100)
 
 
@@ -342,7 +346,12 @@ def analyze_project(repo_url: str, features: List[str]) -> Dict[str, Any]:
     for feature in features:
         impl, conf, remark = static_check(feature, files)
 
-        # If static check found it → implemented; otherwise → not implemented
+        if impl is None and GEMINI_API_KEY:
+            ai_res = gemini_check(feature, files)
+            impl = bool(ai_res.get("implemented"))
+            conf = int(ai_res.get("confidence", 0))
+            remark = str(ai_res.get("reason", "AI check completed"))
+
         if impl:
             implemented_count += 1
             results.append({
@@ -355,8 +364,8 @@ def analyze_project(repo_url: str, features: List[str]) -> Dict[str, Any]:
             results.append({
                 "feature": feature,
                 "implemented": False,
-                "confidence": 0,
-                "remarks": "Not implemented"
+                "confidence": conf if conf else 0,
+                "remarks": remark if remark and remark != "Static check inconclusive" else "Not implemented"
             })
 
     func_score = round((implemented_count / len(features)) * 100, 2) if features else 0

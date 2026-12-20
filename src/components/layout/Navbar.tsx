@@ -31,7 +31,7 @@ export const Navbar = () => {
         </Link>
 
         <div className={styles.navLinks}>
-          {user?.role == "student" && (
+          {user?.role === "student" && (
             <Link href="/opportunities">
               <motion.div
                 className={styles.liquidLink}
@@ -42,7 +42,7 @@ export const Navbar = () => {
               </motion.div>
             </Link>
           )}
-          {user?.role == "faculty" && (
+          {user?.role === "faculty" && (
             <Link href="/facultyprofile">
               <motion.div
                 className={styles.liquidLink}
@@ -53,7 +53,7 @@ export const Navbar = () => {
               </motion.div>
             </Link>
           )}
-          {user?.role == "recruiter" && (
+          {user?.role === "recruiter" && (
             <Link href="/r-posted_jobs">
               <motion.div
                 className={styles.liquidLink}
@@ -64,7 +64,7 @@ export const Navbar = () => {
               </motion.div>
             </Link>
           )}
-          {user?.role == "faculty" && (
+          {user?.role === "faculty" && (
             <Link href="/facultydash">
               <motion.div
                 className={styles.liquidLink}
@@ -75,7 +75,7 @@ export const Navbar = () => {
               </motion.div>
             </Link>
           )}
-          {user?.role == "recruiter" && (
+          {user?.role === "recruiter" && (
             <Link href="/recruiter_dashboard">
               <motion.div
                 className={styles.liquidLink}
@@ -86,7 +86,7 @@ export const Navbar = () => {
               </motion.div>
             </Link>
           )}
-          {user?.role == "student" && (
+          {user?.role === "student" && (
             <Link href="/dashboard">
               <motion.div
                 className={styles.liquidLink}
@@ -96,6 +96,28 @@ export const Navbar = () => {
                 Dashboard
               </motion.div>
             </Link>
+          )}
+          {user?.role === "admin" && (
+            <>
+              <Link href="/opportunities">
+                <motion.div
+                  className={styles.liquidLink}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                >
+                  Opportunities
+                </motion.div>
+              </Link>
+              <Link href="/studentProfiles">
+                <motion.div
+                  className={styles.liquidLink}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                >
+                  Students
+                </motion.div>
+              </Link>
+            </>
           )}
           {!user && (
             <Link href="/dashboard">
@@ -226,7 +248,7 @@ export const Navbar = () => {
         className={`${styles.mobileMenu} ${isMobileMenuOpen ? styles.open : ""
           }`}
       >
-        {user?.role == "student" && (
+        {user?.role === "student" && (
           <Link
             href="/opportunities"
             className={styles.liquidLink}
@@ -235,7 +257,7 @@ export const Navbar = () => {
             Opportunities
           </Link>
         )}
-        {user?.role == "faculty" && (
+        {user?.role === "faculty" && (
           <Link
             href="/facultyprofile"
             className={styles.liquidLink}
@@ -244,16 +266,16 @@ export const Navbar = () => {
             Profile
           </Link>
         )}
-        {user?.role == "recruiter" && (
+        {user?.role === "recruiter" && (
           <Link
             href="/r-posted_jobs"
             className={styles.liquidLink}
             onClick={toggleMenu}
           >
-            posted_jobs
+            Posted Jobs
           </Link>
         )}
-        {user?.role == "faculty" && (
+        {user?.role === "faculty" && (
           <Link
             href="/facultydash"
             className={styles.liquidLink}
@@ -262,7 +284,7 @@ export const Navbar = () => {
             Dashboard
           </Link>
         )}
-        {user?.role == "recruiter" && (
+        {user?.role === "recruiter" && (
           <Link
             href="/recruiter_dashboard"
             className={styles.liquidLink}
@@ -271,7 +293,7 @@ export const Navbar = () => {
             Dashboard
           </Link>
         )}
-        {user?.role == "student" && (
+        {user?.role === "student" && (
           <Link
             href="/dashboard"
             className={styles.liquidLink}
@@ -279,6 +301,24 @@ export const Navbar = () => {
           >
             Dashboard
           </Link>
+        )}
+        {user?.role === "admin" && (
+          <>
+            <Link
+              href="/opportunities"
+              className={styles.liquidLink}
+              onClick={toggleMenu}
+            >
+              Opportunities
+            </Link>
+            <Link
+              href="/studentProfiles"
+              className={styles.liquidLink}
+              onClick={toggleMenu}
+            >
+              Students
+            </Link>
+          </>
         )}
         {!user && (
           <Link
@@ -298,7 +338,6 @@ export const Navbar = () => {
             Opportunities
           </Link>
         )}
-        <ThemeToggle />
         {user ? (
           <>
             <div

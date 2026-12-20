@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Button } from "@/components/ui/Button";
+import { getApiUrl } from "@/lib/api";
 
 interface OpportunityActionsProps {
     opportunityId: string;
@@ -21,7 +22,7 @@ export const OpportunityActions: React.FC<OpportunityActionsProps> = ({ opportun
         setApplyStatus('loading');
         setMessage('');
         try {
-            const res = await fetch('http://127.0.0.1:8000/student/apply', {
+            const res = await fetch(getApiUrl('/student/apply'), {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,

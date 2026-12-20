@@ -110,70 +110,97 @@ async def create_profile(request: RecruiterRegistrationRequest, current_user: Us
 
 @router.get("/recruiter/dashboard")
 async def get_dashboard(current_user: User = Depends(get_current_active_user)):
+    if current_user.role not in ["recruiter", "admin"]:
+        raise HTTPException(status_code=403, detail="Access forbidden: recruiters only")
+
     recruiter = get_recruiter_profile(str(current_user.id))
     if not recruiter:
         raise HTTPException(status_code=404, detail="Recruiter profile not found")
-    
+
     company_id = recruiter.company_id
-    
-    # 1. Fetch Opportunities
+    company = get_company_by_id(company_id) if company_id else None
+    company_name = company.name if company else "Unknown Company"
+
+    # 1. Fetch Opportunities (by company_id or recruiter_id)
     opportunities = get_opportunities_by_company(company_id)
-    opp_ids = [opp.id for opp in opportunities]
-    
+    seen_ids = {opp.id for opp in opportunities if opp.id}
+    for extra in opportunities_collection.find({"recruiter_id": str(current_user.id)}):
+        extra_opp = Opportunity(**fix_mongo_id(extra))
+        if extra_opp.id and extra_opp.id not in seen_ids:
+            opportunities.append(extra_opp)
+            seen_ids.add(extra_opp.id)
+    opp_ids = [opp.id for opp in opportunities if opp.id]
+
     # 2. Fetch Applications
-    applications = get_applications_for_opportunities(opp_ids)
-    
+    applications = get_applications_for_opportunities(opp_ids) if opp_ids else []
+
     # 3. Format Response for Dashboard
-    # Map opportunities to JobPosition interface
     jobs_data = []
     for opp in opportunities:
         app_count = len([a for a in applications if a.job_id == opp.id])
+        posted_str = (
+            opp.posted_date.strftime("%Y-%m-%d")
+            if hasattr(opp.posted_date, "strftime")
+            else str(opp.posted_date or "")[:10]
+        )
         jobs_data.append({
             "id": opp.id,
             "title": opp.title,
-            "department": opp.organization, # Using organization name as department proxy or company name
+            "department": opp.organization,
             "location": opp.location,
-            "type": opp.type, # "Project", "Internship", "Job"
-            "postedString": opp.posted_date.strftime("%Y-%m-%d"),
+            "type": opp.type,
+            "postedString": posted_str,
             "applicantsCount": app_count,
-            "status": "Active", # Logic for Active/Closed?
-            "skills": opp.skills
+            "status": opp.status or ("Active" if opp.is_active is not False else "Closed"),
+            "skills": opp.skills,
+            "deadline": opp.deadline or "",
+            "salary": opp.stipend or opp.salary or "",
+            "description": opp.description or ""
         })
-        
+
     # Map applications to Candidate interface
     candidates_data = []
     for app in applications:
-        # Fetch student user account for name and email
         student_user = get_user_by_id(app.user_id)
         student_profile = get_student_profile(app.user_id)
         student_skills = get_student_skills(app.user_id)
-        
+
         student_name = "Unknown Student"
         student_email = "N/A"
         avatar_initials = "??"
         if student_user:
             student_name = student_user.full_name or student_user.username
             student_email = student_user.email or "N/A"
-            # Build initials from name
-            parts = student_name.split()
+            parts = [p for p in student_name.split() if p]
             avatar_initials = "".join([p[0].upper() for p in parts[:2]]) if parts else "??"
-        
-        # 4. Calculate Dynamic Match Score
-        # Construct Candidate Text
-        candidate_text = f"Name: {student_name}. "
-        if student_profile:
-            candidate_text += f"Education: {student_profile.degree} in {student_profile.branch} from {student_profile.college}. "
-        if student_skills:
-            candidate_text += f"Skills: {', '.join([s.name for s in student_skills.skills])}. "
-        
-        # Get Job Description
+
         job_opp = next((o for o in opportunities if o.id == app.job_id), None)
-        job_text = job_opp.description if job_opp else ""
-        if job_opp and job_opp.skills:
-             job_text += f" Required Skills: {', '.join(job_opp.skills)}"
-        
-        # Calculate Score
-        final_match_score = calculate_match_score(candidate_text, job_text) if job_text else 50.0
+
+        # Reuse cached match_score on the application to avoid hammering Gemini on every load.
+        final_match_score = app.match_score
+        if final_match_score is None:
+            candidate_text = f"Name: {student_name}. "
+            if student_profile:
+                candidate_text += f"Education: {student_profile.degree} in {student_profile.branch} from {student_profile.college}. "
+            if student_skills:
+                candidate_text += f"Skills: {', '.join([s.name for s in student_skills.skills])}. "
+
+            job_text = job_opp.description if job_opp else ""
+            if job_opp and job_opp.skills:
+                job_text += f" Required Skills: {', '.join(job_opp.skills)}"
+
+            final_match_score = calculate_match_score(candidate_text, job_text, allow_api=True) if job_text else 50.0
+            if app.id and ObjectId.is_valid(app.id):
+                applications_collection.update_one(
+                    {"_id": ObjectId(app.id)},
+                    {"$set": {"match_score": final_match_score}}
+                )
+
+        applied_str = (
+            app.applied_at.strftime("%Y-%m-%d")
+            if hasattr(app.applied_at, "strftime")
+            else str(app.applied_at or "")[:10]
+        )
 
         candidates_data.append({
             "id": app.id,
@@ -189,101 +216,113 @@ async def get_dashboard(current_user: User = Depends(get_current_active_user)):
             "skills": [s.name for s in student_skills.skills] if student_skills else [],
             "resumeLink": "#",
             "matchScore": final_match_score,
-            "appliedDate": app.applied_at.strftime("%Y-%m-%d"),
+            "appliedDate": applied_str,
             "avatarInitials": avatar_initials
         })
-        
+
     return {
         "jobs": jobs_data,
         "candidates": candidates_data,
         "recruiterName": recruiter.full_name,
-        "companyName": "TechCorp" # Should fetch company name
+        "companyName": company_name
     }
 
 @router.post("/recruiter/opportunities")
 async def post_opportunity(opp: Opportunity, current_user: User = Depends(get_current_active_user)):
+    if current_user.role not in ["recruiter", "admin"]:
+        raise HTTPException(status_code=403, detail="Only recruiters can post opportunities here")
+
     recruiter = get_recruiter_profile(str(current_user.id))
     if not recruiter:
         raise HTTPException(status_code=403, detail="Recruiter profile required")
-    
-    # Enforce company_id
+
+    company = get_company_by_id(recruiter.company_id) if recruiter.company_id else None
     opp.company_id = recruiter.company_id
-    opp.organization = opp.organization # Or override with company name
-    
+    opp.recruiter_id = str(current_user.id)
+    if company and not opp.organization:
+        opp.organization = company.name
+    opp.status = "Active"
+    opp.is_active = True
+
     created = create_opportunity(opp)
     if isinstance(created, dict):
         return fix_mongo_id(created)
     return fix_mongo_id(created.dict(by_alias=True))
 
+VALID_APP_STATUSES = {"applied", "shortlisted", "screening", "interview", "offer", "rejected", "selected"}
+
 @router.patch("/recruiter/applications/{app_id}/status")
 async def update_status(app_id: str, status_update: Dict[str, str], current_user: User = Depends(get_current_active_user)):
-    # Verify recruiter ownership?
-    status = status_update.get("status")
-    if not status:
-        raise HTTPException(status_code=400, detail="Status required")
-        
-    result = update_application_status(app_id, status.lower())
-    return {"success": result}
+    if current_user.role not in ["recruiter", "admin"]:
+        raise HTTPException(status_code=403, detail="Only recruiters can update application status")
 
-@router.get("/recruiter/analytics")
-async def get_analytics(current_user: User = Depends(get_current_active_user)):
-    # Returns mock analytics data for now, but structured from backend
-    # In real world, calculate from database
-    return {
-        "kpi": [
-            { "label": "Total Applicants", "value": "120", "change": "+10%", "positive": True },
-            { "label": "Active Interns", "value": "5", "change": "+1", "positive": True }
-        ],
-        "funnel": [
-            { "name": "Applied", "value": 120, "fill": "#6366f1" },
-            { "name": "Shortlisted", "value": 45, "fill": "#8b5cf6" },
-            { "name": "Selected", "value": 12, "fill": "#c4b5fd" }
-        ]
-    }
+    if not ObjectId.is_valid(app_id):
+        raise HTTPException(status_code=400, detail="Invalid application ID format")
+
+    new_status = (status_update.get("status") or "").strip().lower()
+    if new_status == "new":
+        new_status = "applied"
+    if new_status not in VALID_APP_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status. Must be one of: {', '.join(sorted(VALID_APP_STATUSES))}"
+        )
+
+    app_doc = applications_collection.find_one({"_id": ObjectId(app_id)})
+    if not app_doc:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    if current_user.role != "admin":
+        job_id = app_doc.get("job_id")
+        opp = opportunities_collection.find_one({"_id": ObjectId(job_id)}) if job_id and ObjectId.is_valid(job_id) else None
+        if not opp or not _check_recruiter_ownership(opp, current_user):
+            raise HTTPException(status_code=403, detail="Not authorized to update this application")
+
+    result = update_application_status(app_id, new_status)
+    return {"success": result, "status": new_status}
 
 @router.get("/recruiter/applications/{app_id}/resume-data")
 async def get_app_resume_data(app_id: str, current_user: User = Depends(get_current_active_user)):
-    print(f"--- Resume Data Request for AppID: '{app_id}' ---")
     if current_user.role not in ["recruiter", "admin"]:
-         print(f"Access Denied: User role is {current_user.role}")
-         raise HTTPException(status_code=403, detail="Unauthorized")
-    
-    try:
-        clean_app_id = app_id.strip()
-        print(f"Original App ID: '{app_id}', Clean App ID: '{clean_app_id}'")
-        app_obj_id = ObjectId(clean_app_id)
-    except Exception as e:
-        print(f"Invalid App ID format: '{app_id}'. Error: {e}")
-        raise HTTPException(status_code=400, detail=f"Invalid application ID format: {e}")
+        raise HTTPException(status_code=403, detail="Unauthorized")
 
-    app = applications_collection.find_one({"_id": app_obj_id})
+    clean_app_id = app_id.strip()
+    if not ObjectId.is_valid(clean_app_id):
+        raise HTTPException(status_code=400, detail="Invalid application ID format")
+
+    app = applications_collection.find_one({"_id": ObjectId(clean_app_id)})
     if not app:
-        print(f"Application not found in DB: {app_id}")
         raise HTTPException(status_code=404, detail="Application not found")
-        
+
+    # Verify the recruiter owns the opportunity for this application
+    if current_user.role != "admin":
+        job_id = app.get("job_id")
+        opp = opportunities_collection.find_one({"_id": ObjectId(job_id)}) if job_id and ObjectId.is_valid(job_id) else None
+        if not opp or not _check_recruiter_ownership(opp, current_user):
+            raise HTTPException(status_code=403, detail="Not authorized to view this candidate's resume")
+
     user_id = app.get("user_id")
-    print(f"Found Application. Student UserID: {user_id}")
-    
-    if not user_id:
+    if not user_id or not ObjectId.is_valid(str(user_id)):
         raise HTTPException(status_code=404, detail="User ID not found in application")
 
     user = users_collection.find_one({"_id": ObjectId(user_id)})
     profile = student_profiles_collection.find_one({"user_id": str(user_id)})
     skills_doc = student_skills_collection.find_one({"user_id": str(user_id)})
     projects = get_projects_by_student(str(user_id))
-    
-    # Filter projects based on approval logic
-    # approved = (ai_score >= 75) or (ai_score >= 50 and is_verified)
-    # We trust is_verified for faculty since we added gating.
+
+    # Filter projects based on approval logic & exclude rejected skills
     verified_projects = []
     for p in projects:
-        if (p.ai_score and p.ai_score >= 75) or p.is_verified:
+        if (p.ai_score is not None and p.ai_score >= 75) or p.is_verified:
             verified_projects.append({
                 "title": p.title,
                 "description": p.description or ""
             })
-    
-    print(f"Data retrieved: User={'Yes' if user else 'No'}, Profile={'Yes' if profile else 'No'}, Skills={'Yes' if skills_doc else 'No'}, Projects={len(verified_projects)}")
+
+    skills_list = [
+        s.get("name") for s in skills_doc.get("skills", [])
+        if s.get("name") and s.get("verification_status") != "Rejected"
+    ] if skills_doc else []
 
     return {
         "name": user.get("full_name", "Unknown") if user else "Unknown",
@@ -291,7 +330,7 @@ async def get_app_resume_data(app_id: str, current_user: User = Depends(get_curr
         "college": profile.get("college", "") if profile else "",
         "degree": profile.get("degree", "") if profile else "",
         "branch": profile.get("branch", "") if profile else "",
-        "skills": [s.get("name") for s in skills_doc.get("skills", [])] if skills_doc else [],
+        "skills": skills_list,
         "projects": verified_projects
     }
 
@@ -299,6 +338,8 @@ async def get_app_resume_data(app_id: str, current_user: User = Depends(get_curr
 #  RECRUITER JOB LIFECYCLE (EDIT & CLOSE)
 # ═══════════════════════════════════════════════════════════════════════════
 
+# Ownership helper used by application status, resume, and analytics endpoints.
+# (PUT /opportunities/{id} and PATCH /opportunities/{id}/close are defined in opportunities.py.)
 def _check_recruiter_ownership(opp: dict, current_user: User) -> bool:
     if current_user.role == "admin":
         return True
@@ -313,78 +354,6 @@ def _check_recruiter_ownership(opp: dict, current_user: User) -> bool:
     if company_id and opp.get("company_id") and str(opp.get("company_id")) == company_id:
         return True
     return False
-
-class RecruiterOpportunityUpdate(BaseModel):
-    deadline: Optional[str] = None
-    stipend: Optional[str] = None
-    salary: Optional[str] = None
-    description: Optional[str] = None
-
-@router.put("/opportunities/{id}")
-async def edit_opportunity(
-    id: str,
-    payload: RecruiterOpportunityUpdate,
-    current_user: User = Depends(get_current_active_user)
-):
-    try:
-        opp = opportunities_collection.find_one({"_id": ObjectId(id)})
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid opportunity ID format")
-
-    if not opp:
-        raise HTTPException(status_code=404, detail="Opportunity not found")
-
-    if not _check_recruiter_ownership(opp, current_user):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to edit this opportunity"
-        )
-
-    update_fields = {"updated_at": datetime.utcnow()}
-    if payload.deadline is not None:
-        update_fields["deadline"] = payload.deadline
-    if payload.description is not None:
-        update_fields["description"] = payload.description
-    stipend_val = payload.stipend if payload.stipend is not None else payload.salary
-    if stipend_val is not None:
-        update_fields["salary"] = stipend_val
-        update_fields["stipend"] = stipend_val
-
-    opportunities_collection.update_one(
-        {"_id": ObjectId(id)},
-        {"$set": update_fields}
-    )
-    updated = opportunities_collection.find_one({"_id": ObjectId(id)})
-    return fix_mongo_id(updated)
-
-@router.patch("/opportunities/{id}/close")
-async def close_opportunity_endpoint(
-    id: str,
-    current_user: User = Depends(get_current_active_user)
-):
-    try:
-        opp = opportunities_collection.find_one({"_id": ObjectId(id)})
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid opportunity ID format")
-
-    if not opp:
-        raise HTTPException(status_code=404, detail="Opportunity not found")
-
-    if not _check_recruiter_ownership(opp, current_user):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to close this opportunity"
-        )
-
-    opportunities_collection.update_one(
-        {"_id": ObjectId(id)},
-        {"$set": {
-            "status": "Closed",
-            "is_active": False,
-            "updated_at": datetime.utcnow()
-        }}
-    )
-    return {"message": "Opportunity closed successfully", "id": id, "status": "Closed"}
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  RECRUITER ANALYTICS (MONGODB AGGREGATION PIPELINES)
@@ -413,8 +382,34 @@ async def get_recruiter_analytics(current_user: User = Depends(get_current_activ
     total_jobs = len(opportunities)
     active_jobs = sum(1 for o in opportunities if o.get("status", "Active").lower() == "active")
 
-    # Match stage for applications
-    app_match = {"job_id": {"$in": opp_ids}} if opp_ids else {}
+    # Match stage for applications (never match all apps if recruiter has 0 opportunities!)
+    if not opp_ids:
+        return {
+            "kpi": [
+                {"label": "Total Applicants", "value": "0", "change": "0 active pipeline", "positive": True},
+                {"label": "Shortlisted", "value": "0", "change": "0 candidates", "positive": True},
+                {"label": "Selection Rate", "value": "0.0%", "change": "0 selected", "positive": False},
+                {"label": "Active Openings", "value": str(active_jobs), "change": f"{total_jobs} total posted", "positive": True},
+            ],
+            "funnel": [
+                {"name": "Applied", "value": 0, "fill": "#6366f1"},
+                {"name": "Screening", "value": 0, "fill": "#8b5cf6"},
+                {"name": "Shortlisted", "value": 0, "fill": "#a78bfa"},
+                {"name": "Interviewed", "value": 0, "fill": "#c4b5fd"},
+                {"name": "Selected", "value": 0, "fill": "#10b981"},
+            ],
+            "skillDemand": [],
+            "collegeSelection": [],
+            "roleSelection": [],
+            "degreeData": [],
+            "scatterData": [],
+            "qualityIndex": [],
+            "totalApplications": 0,
+            "activeJobs": active_jobs,
+            "selectedCount": 0,
+        }
+
+    app_match = {"job_id": {"$in": opp_ids}}
 
     # 2. Application Conversion & Status Pipeline (MongoDB Aggregation)
     status_pipeline = [

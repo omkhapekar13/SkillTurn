@@ -6,12 +6,13 @@ import { Opportunity } from "@/data/opportunities";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { getApiUrl } from "@/lib/api";
 
 export default function OpportunitiesPage() {
   const [allOpportunities, setAllOpportunities] = useState<Opportunity[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedType, setSelectedType] = useState<"All" | "Project" | "Internship">("All");
+  const [selectedType, setSelectedType] = useState<"All" | "Project" | "Internship" | "Job">("All");
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [showFilters, setShowFilters] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -20,20 +21,22 @@ export default function OpportunitiesPage() {
   useEffect(() => {
     const fetchOpportunities = async () => {
       try {
-        const response = await fetch('http://127.0.0.1:8000/opportunities');
+        const response = await fetch(getApiUrl('/opportunities'));
         if (response.ok) {
           const data = await response.json();
           // Map backend data to frontend interface
-          const mappedOpportunities: Opportunity[] = data.map((item: any) => ({
-            id: item.id || item._id, // Fallback for ID
-            title: item.title,
-            type: item.type === 'Job' ? 'Internship' : item.type,
-            organization: item.organization,
-            description: item.description,
-            skills: item.skills || [],
-            postedDate: new Date(item.posted_date).toISOString().split('T')[0],
-            deadline: item.deadline || 'No deadline'
-          }));
+          const mappedOpportunities: Opportunity[] = data
+            .filter((item: any) => (item.status || 'Active').toLowerCase() !== 'closed' && item.is_active !== false)
+            .map((item: any) => ({
+              id: item.id || item._id,
+              title: item.title,
+              type: item.type,
+              organization: item.organization,
+              description: item.description,
+              skills: item.skills || [],
+              postedDate: item.posted_date ? new Date(item.posted_date).toISOString().split('T')[0] : 'N/A',
+              deadline: item.deadline || 'No deadline'
+            }));
           setAllOpportunities(mappedOpportunities);
         } else {
           console.error("Failed to fetch opportunities:", response.statusText);
@@ -312,7 +315,7 @@ export default function OpportunitiesPage() {
                   Type
                 </h3>
                 <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-                  {(["All", "Project", "Internship"] as const).map((type) => (
+                  {(["All", "Project", "Internship", "Job"] as const).map((type) => (
                     <motion.button
                       key={type}
                       onClick={() => setSelectedType(type)}

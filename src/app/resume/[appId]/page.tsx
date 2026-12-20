@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Button } from "@/components/ui/Button";
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import { getApiUrl } from "@/lib/api";
 
 interface ResumeData {
     name: string;
@@ -37,7 +38,7 @@ export default function ResumePage() {
             }
 
             try {
-                const apiURL = `http://127.0.0.1:8000/recruiter/applications/${appId}/resume-data`;
+                const apiURL = getApiUrl(`/recruiter/applications/${appId}/resume-data`);
                 console.log("ResumePage: Fetching from", apiURL);
 
                 const response = await fetch(apiURL, {

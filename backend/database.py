@@ -9,9 +9,9 @@ load_dotenv()
 load_dotenv(Path(__file__).parent / ".env")
 load_dotenv(Path(__file__).parent.parent / ".env")
 
-MONGO_DETAILS = os.getenv("MONGO_DETAILS")
+MONGO_DETAILS = os.getenv("MONGO_DETAILS") or os.getenv("MONGO_URL")
 if not MONGO_DETAILS:
-    raise ValueError("MONGO_DETAILS environment variable is missing. Please define it in your .env file.")
+    raise ValueError("MONGO_DETAILS (or MONGO_URL) environment variable is missing. Please define it in your .env file.")
 
 client_kwargs = {"serverSelectionTimeoutMS": 10000}
 if "mongodb+srv://" in MONGO_DETAILS or "tls=true" in MONGO_DETAILS.lower() or "ssl=true" in MONGO_DETAILS.lower():
@@ -24,6 +24,8 @@ client = MongoClient(MONGO_DETAILS, **client_kwargs)
 admin_db = client.admin_panel_db
 users_collection = admin_db.get_collection("users") # Centralized User Auth
 logs_collection = admin_db.get_collection("logs")
+password_resets_collection = admin_db.get_collection("password_resets")
+otp_rate_limits_collection = admin_db.get_collection("otp_rate_limits")
 
 # 2. Student DB: Student Profiles, Skills, Academics
 student_db = client.student_panel_db

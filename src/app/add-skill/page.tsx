@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import ScrollReveal from "@/components/ui/ScrollReveal";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { getApiUrl } from "@/lib/api";
 
 const AVAILABLE_SKILLS = [
     "React", "Node.js", "Python", "Java", "C++",
@@ -35,7 +36,7 @@ export default function AddSkillPage() {
                 return;
             }
 
-            const res = await fetch("http://127.0.0.1:8000/student/skills", {
+            const res = await fetch(getApiUrl("/student/skills"), {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
