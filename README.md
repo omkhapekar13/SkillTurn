@@ -133,8 +133,6 @@ The `/login` page includes quick demo login buttons for testing:
 | **Faculty** | `test_faculty` | `faculty` |
 | **Recruiter** | `test_recruiter` | `recruiter` |
 
-*(Remove the demo section before a real public deployment.)*
-
 ---
 
 ## 🔑 Environment Variables
@@ -305,4 +303,4 @@ Key routes (full interactive schema at **`http://127.0.0.1:8000/docs`**):
 
 ## 📄 License
 
-This project uses the **MIT License** (note: no `LICENSE` file is currently committed — add one before distributing publicly).
+This project is open-source under the MIT License.
